@@ -16,7 +16,7 @@ A common reason for wanting this setup is convenience: keeping the lid open mean
 
 This project implements a lightweight local workaround:
 
-- watch display attach/detach events with `CGDisplayRegisterReconfigurationCallback`
+- watch display attach/detach events with `CGDisplayRegisterReconfigurationCallback`, `NSApplicationDidChangeScreenParametersNotification`, and a display topology polling fallback
 - control the built-in panel brightness through the private `DisplayServices` API
 - run as a user `LaunchAgent` at login
 - optionally expose a tiny menu bar UI for turning the behavior on or off
@@ -162,6 +162,7 @@ Key behaviors:
 
 - detect the built-in display with `CGDisplayIsBuiltin`
 - count connected external displays with `CGGetOnlineDisplayList`
+- watch display changes through three sources: the `CGDisplayRegisterReconfigurationCallback` callback, the `NSApplicationDidChangeScreenParametersNotification` notification, and a 2-second display topology polling fallback (macOS 26 Tahoe no longer delivers the CG callback, so the polling fallback keeps the agent working)
 - debounce rapid display reconfiguration events
 - save the previous brightness only when it is meaningfully above zero
 - restore the saved brightness when no external display remains

@@ -9,6 +9,7 @@ typedef int (*DisplayServicesSetBrightnessFn)(CGDirectDisplayID display, float b
 static const float kMinimumSavedBrightness = 0.05f;
 static const float kFallbackRestoreBrightness = 0.6f;
 static const NSTimeInterval kDebounceDelay = 0.75;
+static const NSTimeInterval kPollInterval = 2.0;
 
 @interface Logger : NSObject
 @property (nonatomic, assign) BOOL verbose;
@@ -216,9 +217,13 @@ static const NSTimeInterval kDebounceDelay = 0.75;
 @property (nonatomic, strong) BrightnessController *brightnessController;
 @property (nonatomic, strong) NSMutableDictionary *state;
 @property (nonatomic, strong) NSTimer *debounceTimer;
+@property (nonatomic, strong) NSTimer *pollTimer;
+@property (nonatomic, copy) NSString *lastDisplaySignature;
 - (instancetype)initWithOptions:(AgentOptions *)options error:(NSError **)error;
 - (void)run;
 - (void)scheduleEvaluation;
+- (void)screenParametersDidChange:(NSNotification *)notification;
+- (void)pollDisplayTopology;
 - (void)evaluateForceRestore:(BOOL)forceRestore;
 @end
 
@@ -276,8 +281,45 @@ static __weak InternalDisplayAutoDimAgent *_sharedAgent = nil;
         exit(1);
     }
 
+    // CGDisplayRegisterReconfigurationCallback never fires on macOS 26 (Tahoe),
+    // so also listen to the AppKit notification and poll the display topology
+    // as a fallback that works regardless of the callback plumbing.
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(screenParametersDidChange:)
+                                                 name:NSApplicationDidChangeScreenParametersNotification
+                                               object:nil];
+
+    self.lastDisplaySignature = [self displayTopologySignature];
+    self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:kPollInterval
+                                                      repeats:YES
+                                                        block:^(__unused NSTimer *timer) {
+        [self pollDisplayTopology];
+    }];
+
     [self.logger info:@"Watching display changes"];
     [[NSRunLoop mainRunLoop] run];
+}
+
+- (void)scheduleEvaluationOnMainThread {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self scheduleEvaluation];
+    });
+}
+
+- (void)screenParametersDidChange:(__unused NSNotification *)notification {
+    [self.logger debug:@"Screen parameters change notification received"];
+    [self scheduleEvaluationOnMainThread];
+}
+
+- (void)pollDisplayTopology {
+    NSString *signature = [self displayTopologySignature];
+    if (signature == nil || [signature isEqualToString:self.lastDisplaySignature]) {
+        return;
+    }
+
+    [self.logger debug:[NSString stringWithFormat:@"Display topology changed: %@ -> %@", self.lastDisplaySignature, signature]];
+    self.lastDisplaySignature = signature;
+    [self scheduleEvaluation];
 }
 
 - (void)scheduleEvaluation {
@@ -331,6 +373,22 @@ static __weak InternalDisplayAutoDimAgent *_sharedAgent = nil;
         }
     }
     return nil;
+}
+
+// Identifies the current set of online displays so polling can detect changes.
+- (NSString *)displayTopologySignature {
+    NSArray<NSNumber *> *displays = [self onlineDisplaysWithError:NULL];
+    if (displays == nil) {
+        return nil;
+    }
+
+    NSMutableArray<NSString *> *parts = [NSMutableArray arrayWithCapacity:displays.count];
+    for (NSNumber *displayNumber in displays) {
+        CGDirectDisplayID displayID = displayNumber.unsignedIntValue;
+        [parts addObject:[NSString stringWithFormat:@"%u:%d", displayID, CGDisplayIsBuiltin(displayID) != 0]];
+    }
+    [parts sortUsingSelector:@selector(compare:)];
+    return [parts componentsJoinedByString:@","];
 }
 
 - (NSUInteger)externalDisplayCountExcludingBuiltIn:(CGDirectDisplayID)builtInDisplay error:(NSError **)error {
