@@ -162,7 +162,8 @@ Key behaviors:
 
 - detect the built-in display with `CGDisplayIsBuiltin`
 - count connected external displays with `CGGetOnlineDisplayList`
-- watch display changes through three sources: the `CGDisplayRegisterReconfigurationCallback` callback, the `NSApplicationDidChangeScreenParametersNotification` notification, and a 2-second display topology polling fallback (macOS 26 Tahoe no longer delivers the CG callback, so the polling fallback keeps the agent working)
+- watch display changes through three sources: the `CGDisplayRegisterReconfigurationCallback` callback, the `NSApplicationDidChangeScreenParametersNotification` notification, and a 2-second polling fallback (macOS 26 Tahoe no longer delivers the CG callback, so the polling fallback keeps the agent working)
+- the polling fallback also detects built-in brightness drift while external displays are connected, since macOS restores the built-in brightness after lock-screen wake without changing the display topology
 - debounce rapid display reconfiguration events
 - save the previous brightness only when it is meaningfully above zero
 - restore the saved brightness when no external display remains

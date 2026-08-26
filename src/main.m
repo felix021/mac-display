@@ -223,7 +223,8 @@ static const NSTimeInterval kPollInterval = 2.0;
 - (void)run;
 - (void)scheduleEvaluation;
 - (void)screenParametersDidChange:(NSNotification *)notification;
-- (void)pollDisplayTopology;
+- (void)pollDisplayState;
+- (void)pollBrightnessDrift;
 - (void)evaluateForceRestore:(BOOL)forceRestore;
 @end
 
@@ -293,7 +294,7 @@ static __weak InternalDisplayAutoDimAgent *_sharedAgent = nil;
     self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:kPollInterval
                                                       repeats:YES
                                                         block:^(__unused NSTimer *timer) {
-        [self pollDisplayTopology];
+        [self pollDisplayState];
     }];
 
     [self.logger info:@"Watching display changes"];
@@ -311,14 +312,42 @@ static __weak InternalDisplayAutoDimAgent *_sharedAgent = nil;
     [self scheduleEvaluationOnMainThread];
 }
 
-- (void)pollDisplayTopology {
+- (void)pollDisplayState {
     NSString *signature = [self displayTopologySignature];
-    if (signature == nil || [signature isEqualToString:self.lastDisplaySignature]) {
+    if (signature == nil) {
         return;
     }
 
-    [self.logger debug:[NSString stringWithFormat:@"Display topology changed: %@ -> %@", self.lastDisplaySignature, signature]];
-    self.lastDisplaySignature = signature;
+    if (![signature isEqualToString:self.lastDisplaySignature]) {
+        [self.logger debug:[NSString stringWithFormat:@"Display topology changed: %@ -> %@", self.lastDisplaySignature, signature]];
+        self.lastDisplaySignature = signature;
+        [self scheduleEvaluation];
+        return;
+    }
+
+    [self pollBrightnessDrift];
+}
+
+// macOS restores built-in brightness after lock-screen wake without touching
+// the display topology, so also re-check the brightness the current topology
+// requires even when nothing about the display set changed.
+- (void)pollBrightnessDrift {
+    NSNumber *builtInDisplayNumber = [self builtInDisplayIDWithError:NULL];
+    if (builtInDisplayNumber == nil) {
+        return;
+    }
+
+    CGDirectDisplayID builtInDisplay = builtInDisplayNumber.unsignedIntValue;
+    if ([self externalDisplayCountExcludingBuiltIn:builtInDisplay error:NULL] == 0) {
+        return;
+    }
+
+    float currentBrightness = [self.brightnessController brightnessForDisplay:builtInDisplay error:NULL];
+    if (currentBrightness <= 0.001f) {
+        return;
+    }
+
+    [self.logger debug:[NSString stringWithFormat:@"Built-in brightness drifted to %.3f while external displays are connected", currentBrightness]];
     [self scheduleEvaluation];
 }
 
