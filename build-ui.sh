@@ -4,6 +4,15 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BUILD_DIR="$ROOT_DIR/build"
 APP_NAME="MacDisplayControl"
+APP_VERSION="1.1.0"
+APP_BUILD_VERSION="2"
+COMMIT="unknown"
+if [ "$(git -C "$ROOT_DIR" rev-parse --show-toplevel 2>/dev/null || true)" = "$ROOT_DIR" ]; then
+  COMMIT="$(git -C "$ROOT_DIR" rev-parse --short HEAD)"
+  if [ -n "$(git -C "$ROOT_DIR" status --porcelain)" ]; then
+    COMMIT="$COMMIT (working tree)"
+  fi
+fi
 APP_DIR="$BUILD_DIR/$APP_NAME.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
@@ -48,7 +57,14 @@ clang \
   -fblocks \
   -framework Foundation \
   -framework AppKit \
+  -framework ApplicationServices \
+  -framework Carbon \
+  -framework CoreGraphics \
+  -framework IOKit \
+  -framework ServiceManagement \
   "$ROOT_DIR/ui/main.m" \
+  "$ROOT_DIR/ui/MouseScroll.m" \
+  "$ROOT_DIR/ui/WindowMover.m" \
   -o "$EXECUTABLE"
 
 cp "$SOURCE_ENABLED_IMAGE" "$ENABLED_IMAGE"
@@ -85,14 +101,18 @@ cat >"$CONTENTS_DIR/Info.plist" <<PLIST
   <string>6.0</string>
   <key>CFBundleName</key>
   <string>$APP_NAME</string>
+  <key>CFBundleDisplayName</key>
+  <string>Mac Display Control</string>
+  <key>MacDisplayCommit</key>
+  <string>$COMMIT</string>
   <key>CFBundleIconFile</key>
   <string>MacDisplay</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0</string>
+  <string>$APP_VERSION</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>$APP_BUILD_VERSION</string>
   <key>LSMinimumSystemVersion</key>
   <string>11.0</string>
   <key>LSUIElement</key>
@@ -102,5 +122,12 @@ cat >"$CONTENTS_DIR/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+
+if [ -n "${MAC_DISPLAY_SIGN_PEM:-}" ]; then
+  "${MAC_DISPLAY_RCODESIGN:-rcodesign}" sign --pem-file "$MAC_DISPLAY_SIGN_PEM" --timestamp-url none "$APP_DIR"
+else
+  /usr/bin/codesign --force --sign "${MAC_DISPLAY_SIGN_IDENTITY:--}" "$APP_DIR"
+fi
+/usr/bin/codesign --verify --strict "$APP_DIR"
 
 echo "$APP_DIR"

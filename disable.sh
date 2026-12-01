@@ -11,7 +11,7 @@ if ! is_enabled; then
   exit 0
 fi
 
-"$INSTALLED_BINARY" --restore --once >/dev/null 2>&1 || true
 launchctl bootout "gui/$UID" "$PLIST_PATH"
+"$INSTALLED_BINARY" --restore --once
 
 echo "Disabled $LABEL"

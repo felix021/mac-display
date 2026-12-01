@@ -10,6 +10,7 @@ static const float kMinimumSavedBrightness = 0.05f;
 static const float kFallbackRestoreBrightness = 0.6f;
 static const NSTimeInterval kDebounceDelay = 0.75;
 static const NSTimeInterval kPollInterval = 2.0;
+static const NSTimeInterval kExternalAwakeConfirmation = 90.0;
 
 @interface Logger : NSObject
 @property (nonatomic, assign) BOOL verbose;
@@ -219,11 +220,17 @@ static const NSTimeInterval kPollInterval = 2.0;
 @property (nonatomic, strong) NSTimer *debounceTimer;
 @property (nonatomic, strong) NSTimer *pollTimer;
 @property (nonatomic, copy) NSString *lastDisplaySignature;
+@property (nonatomic, copy) NSString *lastMirrorSignature;
+@property (nonatomic, strong) NSDate *externalAwakeSince;
+@property (nonatomic, assign) BOOL externalWakeConfirmationRequired;
+@property (nonatomic, assign) BOOL mirroredExternalWasAwake;
 - (instancetype)initWithOptions:(AgentOptions *)options error:(NSError **)error;
 - (void)run;
 - (void)scheduleEvaluation;
 - (void)screenParametersDidChange:(NSNotification *)notification;
 - (void)pollDisplayState;
+- (void)updateExternalAwakeTracking;
+- (BOOL)externalDisplaysStablyAwake;
 - (void)pollBrightnessDrift;
 - (void)evaluateForceRestore:(BOOL)forceRestore;
 @end
@@ -291,6 +298,7 @@ static __weak InternalDisplayAutoDimAgent *_sharedAgent = nil;
                                                object:nil];
 
     self.lastDisplaySignature = [self displayTopologySignature];
+    self.lastMirrorSignature = [self mirrorTopologySignature];
     self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:kPollInterval
                                                       repeats:YES
                                                         block:^(__unused NSTimer *timer) {
@@ -321,11 +329,59 @@ static __weak InternalDisplayAutoDimAgent *_sharedAgent = nil;
     if (![signature isEqualToString:self.lastDisplaySignature]) {
         [self.logger debug:[NSString stringWithFormat:@"Display topology changed: %@ -> %@", self.lastDisplaySignature, signature]];
         self.lastDisplaySignature = signature;
+        [self updateExternalAwakeTracking];
         [self scheduleEvaluation];
         return;
     }
 
+    [self updateExternalAwakeTracking];
     [self pollBrightnessDrift];
+}
+
+- (void)updateExternalAwakeTracking {
+    BOOL mirrorTopologyChanged = NO;
+    NSString *mirrorSignature = [self mirrorTopologySignature];
+    if (mirrorSignature != nil) {
+        mirrorTopologyChanged = self.lastMirrorSignature == nil
+            || ![mirrorSignature isEqualToString:self.lastMirrorSignature];
+        self.lastMirrorSignature = mirrorSignature;
+        if (mirrorTopologyChanged) {
+            self.externalWakeConfirmationRequired = NO;
+        }
+    }
+
+    NSNumber *builtInDisplayNumber = [self builtInDisplayIDWithError:NULL];
+    if (builtInDisplayNumber == nil) {
+        self.externalAwakeSince = nil;
+        self.mirroredExternalWasAwake = NO;
+        return;
+    }
+
+    NSUInteger mirroredExternalCount = [self mirroredExternalDisplayCountExcludingBuiltIn:builtInDisplayNumber.unsignedIntValue error:NULL];
+    if (mirroredExternalCount == 0) {
+        self.externalAwakeSince = nil;
+        self.mirroredExternalWasAwake = NO;
+        return;
+    }
+
+    if (!mirrorTopologyChanged && !self.mirroredExternalWasAwake) {
+        self.externalWakeConfirmationRequired = YES;
+    }
+    self.mirroredExternalWasAwake = YES;
+    if (self.externalAwakeSince == nil) {
+        self.externalAwakeSince = [NSDate date];
+        [self.logger debug:@"Mirrored external display awake; starting confirmation window"];
+    }
+}
+
+- (BOOL)externalDisplaysStablyAwake {
+    if (!self.externalWakeConfirmationRequired) {
+        return YES;
+    }
+    if (self.externalAwakeSince == nil) {
+        return NO;
+    }
+    return -[self.externalAwakeSince timeIntervalSinceNow] >= kExternalAwakeConfirmation;
 }
 
 // macOS restores built-in brightness after lock-screen wake without touching
@@ -338,7 +394,7 @@ static __weak InternalDisplayAutoDimAgent *_sharedAgent = nil;
     }
 
     CGDirectDisplayID builtInDisplay = builtInDisplayNumber.unsignedIntValue;
-    if ([self externalDisplayCountExcludingBuiltIn:builtInDisplay error:NULL] == 0) {
+    if ([self mirroredExternalDisplayCountExcludingBuiltIn:builtInDisplay error:NULL] == 0) {
         return;
     }
 
@@ -414,10 +470,59 @@ static __weak InternalDisplayAutoDimAgent *_sharedAgent = nil;
     NSMutableArray<NSString *> *parts = [NSMutableArray arrayWithCapacity:displays.count];
     for (NSNumber *displayNumber in displays) {
         CGDirectDisplayID displayID = displayNumber.unsignedIntValue;
-        [parts addObject:[NSString stringWithFormat:@"%u:%d", displayID, CGDisplayIsBuiltin(displayID) != 0]];
+        [parts addObject:[NSString stringWithFormat:@"%u:%d:%d:%u:%d",
+            displayID,
+            CGDisplayIsBuiltin(displayID) != 0,
+            CGDisplayIsInMirrorSet(displayID) != 0,
+            CGDisplayMirrorsDisplay(displayID),
+            CGDisplayIsAsleep(displayID) != 0]];
     }
     [parts sortUsingSelector:@selector(compare:)];
     return [parts componentsJoinedByString:@","];
+}
+
+- (NSString *)mirrorTopologySignature {
+    NSArray<NSNumber *> *displays = [self onlineDisplaysWithError:NULL];
+    if (displays == nil) {
+        return nil;
+    }
+
+    CGDirectDisplayID builtInDisplay = kCGNullDirectDisplay;
+    for (NSNumber *displayNumber in displays) {
+        CGDirectDisplayID displayID = displayNumber.unsignedIntValue;
+        if (CGDisplayIsBuiltin(displayID) != 0) {
+            builtInDisplay = displayID;
+            break;
+        }
+    }
+    if (builtInDisplay == kCGNullDirectDisplay) {
+        return @"no-built-in";
+    }
+    if (CGDisplayIsInMirrorSet(builtInDisplay) == 0) {
+        return [NSString stringWithFormat:@"%u:none", builtInDisplay];
+    }
+
+    CGDirectDisplayID builtInMaster = CGDisplayMirrorsDisplay(builtInDisplay);
+    if (builtInMaster == kCGNullDirectDisplay) {
+        builtInMaster = builtInDisplay;
+    }
+
+    NSMutableArray<NSString *> *parts = [NSMutableArray arrayWithCapacity:displays.count];
+    for (NSNumber *displayNumber in displays) {
+        CGDirectDisplayID displayID = displayNumber.unsignedIntValue;
+        if (CGDisplayIsInMirrorSet(displayID) == 0) {
+            continue;
+        }
+        CGDirectDisplayID master = CGDisplayMirrorsDisplay(displayID);
+        if (master == kCGNullDirectDisplay) {
+            master = displayID;
+        }
+        if (master == builtInMaster) {
+            [parts addObject:[NSString stringWithFormat:@"%u", displayID]];
+        }
+    }
+    [parts sortUsingSelector:@selector(compare:)];
+    return [NSString stringWithFormat:@"%u:%u:%@", builtInDisplay, builtInMaster, [parts componentsJoinedByString:@","]];
 }
 
 - (NSUInteger)externalDisplayCountExcludingBuiltIn:(CGDirectDisplayID)builtInDisplay error:(NSError **)error {
@@ -425,7 +530,65 @@ static __weak InternalDisplayAutoDimAgent *_sharedAgent = nil;
     NSUInteger count = 0;
     for (NSNumber *displayNumber in displays) {
         CGDirectDisplayID displayID = displayNumber.unsignedIntValue;
-        if (displayID != builtInDisplay && CGDisplayIsBuiltin(displayID) == 0) {
+        if (displayID != builtInDisplay
+                && CGDisplayIsBuiltin(displayID) == 0
+                && CGDisplayIsAsleep(displayID) == 0) {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+- (BOOL)builtInDisplayMirrorsExternal:(CGDirectDisplayID)builtInDisplay error:(NSError **)error {
+    if (!CGDisplayIsInMirrorSet(builtInDisplay)) {
+        return NO;
+    }
+    CGDirectDisplayID builtInMaster = CGDisplayMirrorsDisplay(builtInDisplay);
+    if (builtInMaster == kCGNullDirectDisplay) {
+        builtInMaster = builtInDisplay;
+    }
+    for (NSNumber *displayNumber in [self onlineDisplaysWithError:error]) {
+        CGDirectDisplayID displayID = displayNumber.unsignedIntValue;
+        if (displayID == builtInDisplay || CGDisplayIsBuiltin(displayID)) {
+            continue;
+        }
+        CGDirectDisplayID master = CGDisplayMirrorsDisplay(displayID);
+        if (master == kCGNullDirectDisplay) {
+            master = displayID;
+        }
+        if (master == builtInMaster) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+- (NSUInteger)mirroredExternalDisplayCountExcludingBuiltIn:(CGDirectDisplayID)builtInDisplay error:(NSError **)error {
+    if (!CGDisplayIsInMirrorSet(builtInDisplay)) {
+        return 0;
+    }
+
+    CGDirectDisplayID builtInMaster = CGDisplayMirrorsDisplay(builtInDisplay);
+    if (builtInMaster == kCGNullDirectDisplay) {
+        builtInMaster = builtInDisplay;
+    }
+
+    NSArray<NSNumber *> *displays = [self onlineDisplaysWithError:error];
+    NSUInteger count = 0;
+    for (NSNumber *displayNumber in displays) {
+        CGDirectDisplayID displayID = displayNumber.unsignedIntValue;
+        if (displayID == builtInDisplay
+                || CGDisplayIsBuiltin(displayID) != 0
+                || CGDisplayIsInMirrorSet(displayID) == 0
+                || CGDisplayIsAsleep(displayID) != 0) {
+            continue;
+        }
+
+        CGDirectDisplayID master = CGDisplayMirrorsDisplay(displayID);
+        if (master == kCGNullDirectDisplay) {
+            master = displayID;
+        }
+        if (master == builtInMaster) {
             count += 1;
         }
     }
@@ -478,6 +641,17 @@ static __weak InternalDisplayAutoDimAgent *_sharedAgent = nil;
         targetBrightness = kMinimumSavedBrightness;
     }
 
+    if (currentBrightness >= targetBrightness - 0.01f) {
+        [self.logger debug:@"Built-in brightness already at target; clearing dimmed state without writing"];
+        if (!self.options.dryRun) {
+            NSMutableDictionary *nextState = [self.state mutableCopy];
+            nextState[@"dimmedByAgent"] = @NO;
+            self.state = nextState;
+            [self.store saveState:self.state];
+        }
+        return;
+    }
+
     [self.logger info:[self actionDescription:[NSString stringWithFormat:@"Restoring built-in display brightness to %.3f", targetBrightness]]];
     if (!self.options.dryRun) {
         NSError *error = nil;
@@ -499,6 +673,8 @@ static __weak InternalDisplayAutoDimAgent *_sharedAgent = nil;
 }
 
 - (void)evaluateForceRestore:(BOOL)forceRestore {
+    [self updateExternalAwakeTracking];
+
     NSError *error = nil;
     NSNumber *builtInDisplayNumber = [self builtInDisplayIDWithError:&error];
     if (builtInDisplayNumber == nil) {
@@ -514,15 +690,33 @@ static __weak InternalDisplayAutoDimAgent *_sharedAgent = nil;
         return;
     }
 
+    NSUInteger mirroredExternalCount = [self mirroredExternalDisplayCountExcludingBuiltIn:builtInDisplay error:&error];
+    if (error != nil) {
+        [self.logger error:error.localizedDescription];
+        return;
+    }
+
     float currentBrightness = [self.brightnessController brightnessForDisplay:builtInDisplay error:&error];
     if (error != nil) {
         [self.logger error:error.localizedDescription];
         return;
     }
 
-    [self.logger debug:[NSString stringWithFormat:@"Built-in display %u brightness=%.3f externalCount=%lu state=%@", builtInDisplay, currentBrightness, (unsigned long)externalCount, self.state]];
+    BOOL builtInMirrored = [self builtInDisplayMirrorsExternal:builtInDisplay error:&error];
+    if (error != nil) {
+        [self.logger error:error.localizedDescription];
+        return;
+    }
+    BOOL stablyAwake = [self externalDisplaysStablyAwake];
+    [self.logger debug:[NSString stringWithFormat:@"Built-in display %u brightness=%.3f externalCount=%lu mirroredExternalCount=%lu stablyAwake=%d mirrored=%d state=%@", builtInDisplay, currentBrightness, (unsigned long)externalCount, (unsigned long)mirroredExternalCount, stablyAwake, builtInMirrored, self.state]];
 
-    if (forceRestore || externalCount == 0) {
+    if (forceRestore || mirroredExternalCount == 0 || !builtInMirrored || !stablyAwake) {
+        if (!forceRestore
+                && builtInMirrored
+                && mirroredExternalCount == 0
+                && [self.state[@"dimmedByAgent"] boolValue]) {
+            self.externalWakeConfirmationRequired = YES;
+        }
         [self restoreIfNeededForDisplay:builtInDisplay currentBrightness:currentBrightness];
     } else {
         [self dimIfNeededForDisplay:builtInDisplay currentBrightness:currentBrightness];

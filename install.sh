@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_SUPPORT_DIR="$HOME/Library/Application Support/MacDisplay"
 LAUNCH_AGENTS_DIR="$HOME/Library/LaunchAgents"
-APPLICATIONS_DIR="$HOME/Applications"
+APPLICATIONS_DIR="/Applications"
 PLIST_PATH="$LAUNCH_AGENTS_DIR/com.felix021.macdisplay.plist"
 BINARY_NAME="MacDisplayAgent"
 INSTALLED_BINARY="$APP_SUPPORT_DIR/$BINARY_NAME"
@@ -15,13 +15,19 @@ LABEL="com.felix021.macdisplay"
 LEGACY_LABEL="com.codex.internaldisplayautodim"
 LEGACY_PLIST_PATH="$LAUNCH_AGENTS_DIR/$LEGACY_LABEL.plist"
 
-mkdir -p "$APP_SUPPORT_DIR" "$LAUNCH_AGENTS_DIR" "$APPLICATIONS_DIR"
+if [ ! -w "$APPLICATIONS_DIR" ]; then
+  echo "Can’t write to $APPLICATIONS_DIR. Run the installer from a macOS administrator account." >&2
+  exit 1
+fi
+
+mkdir -p "$APP_SUPPORT_DIR" "$LAUNCH_AGENTS_DIR"
 
 bash "$ROOT_DIR/build.sh" >/dev/null
 cp "$ROOT_DIR/build/$BINARY_NAME" "$INSTALLED_BINARY"
 chmod +x "$INSTALLED_BINARY"
 rm -rf "$INSTALLED_UI_APP"
 cp -R "$ROOT_DIR/build/$UI_APP_NAME" "$INSTALLED_UI_APP"
+chmod -R a+rX,go-w "$INSTALLED_UI_APP"
 
 cat >"$PLIST_PATH" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
