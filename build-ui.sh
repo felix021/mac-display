@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 BUILD_DIR="$ROOT_DIR/build"
 APP_NAME="MacDisplayControl"
-APP_VERSION="1.1.0"
-APP_BUILD_VERSION="2"
+APP_VERSION="1.1.1"
+APP_BUILD_VERSION="3"
 COMMIT="unknown"
 if [ "$(git -C "$ROOT_DIR" rev-parse --show-toplevel 2>/dev/null || true)" = "$ROOT_DIR" ]; then
   COMMIT="$(git -C "$ROOT_DIR" rev-parse --short HEAD)"

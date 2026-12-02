@@ -23,7 +23,7 @@ The app’s **Open Agent Log** menu item opens the dimming log. See [development
 
 Choose 15 minutes, 60 minutes, 2 hours, 6 hours, 12 hours, 24 hours, or **Custom…**. The main menu shows a live `HH:MM:SS` countdown while the session is active. Choose **Cancel** or select the checked option again to end it early.
 
-Lock Prevent uses macOS `caffeinate` to prevent idle sleep and declare the user active. The timer ends automatically and normally stops when the menu bar app quits. Manual locking, device-management policies, lid events, and Sleep Guard can still take effect.
+Lock Prevent uses macOS `caffeinate` to keep the display and the Mac awake. Keeping the display awake also holds off the idle screen saver and the lock it can trigger. The timer ends automatically and normally stops when the menu bar app quits. Manual locking, device-management policies, lid events, and Sleep Guard can still take effect.
 
 ## Sleep Guard
 

@@ -1471,6 +1471,7 @@ static OSStatus HandleAutoDimmingHotKey(EventHandlerCallRef nextHandler, EventRe
     task.arguments = @[
         @"-u",
         @"-i",
+        @"-d",
         @"-t",
         [NSString stringWithFormat:@"%llu", durationSeconds]
     ];
