@@ -1,0 +1,206 @@
+:root {
+  color-scheme: light dark;
+  --paper: #f3f7fa;
+  --rail: #e7eff4;
+  --white: #fbfdff;
+  --ink: #152e40;
+  --muted: #4b6375;
+  --line: #c9d7e0;
+  --accent: #006a76;
+  --accent-soft: #d4eaeb;
+  --on-accent: #fff;
+  --danger: #a42b3b;
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #17252f;
+    --rail: #101e27;
+    --white: #1d303c;
+    --ink: #ecf4f8;
+    --muted: #a8bdca;
+    --line: #38515e;
+    --accent: #80d8d1;
+    --accent-soft: #24464b;
+    --on-accent: #122831;
+    --danger: #ffabb7;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--paper); color: var(--ink); }
+button, input, textarea { -webkit-appearance: none; appearance: none; font: inherit; }
+button {
+  color: var(--ink);
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 6px 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+
+.layout { display: grid; grid-template-columns: 196px minmax(0, 1fr); height: 100vh; }
+.sidebar {
+  padding: 25px 14px;
+  background: var(--rail);
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+.brand {
+  margin: 0 8px 28px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: 700 15px/1.18 "Avenir Next", -apple-system, sans-serif;
+}
+.brand img { object-fit: contain; }
+nav { display: grid; gap: 4px; }
+nav button {
+  text-align: left;
+  padding: 8px 11px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+}
+nav button[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--ink);
+  border-left: 3px solid var(--accent);
+  padding-left: 9px;
+}
+
+main { min-width: 0; overflow: auto; padding: 30px 36px 40px; }
+section { margin: 0 auto; max-width: 680px; }
+h1 { margin: 0 0 14px; font: 700 34px/1.12 "Avenir Next", -apple-system, sans-serif; letter-spacing: -.7px; }
+h2, dt { margin: 0; font: 650 14px/1.4 -apple-system, sans-serif; }
+p { margin: 0; color: var(--muted); }
+.intro { margin: -4px 0 20px; }
+.card { margin: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--white); }
+.row { min-height: 55px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 16px; }
+.row + .row { border-top: 1px solid var(--line); }
+.row p { margin-top: 3px; font-size: 12px; }
+.row > div { min-width: 0; overflow-wrap: anywhere; }
+.row > button { flex: none; }
+#general .row { min-height: 74px; }
+.combo { position: relative; min-width: 0; }
+.combo-language { width: 204px; max-width: 62%; }
+.combo-minutes { width: 132px; flex: none; }
+.combo-field, .field > textarea, .field .input-row > input {
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+}
+.combo-field { display: flex; align-items: stretch; min-height: 34px; overflow: hidden; }
+.combo-field:hover { border-color: var(--accent); }
+.combo-field:focus-within { outline: 2px solid var(--accent); }
+.combo-field input {
+  flex: 1; width: 0; min-width: 0; padding: 5px 8px; color: inherit;
+  border: 0; background: transparent; outline: none;
+}
+.combo-field input[aria-invalid="true"] { color: var(--danger); }
+.combo-minutes input { text-align: right; font-variant-numeric: tabular-nums; }
+.combo-unit { align-self: center; padding-right: 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.combo-trigger {
+  display: grid; place-items: center; flex: none; width: 28px; padding: 0;
+  color: var(--muted); border: 0; border-left: 1px solid var(--line); border-radius: 0; background: transparent;
+}
+.combo-trigger::before {
+  content: ""; width: 6px; height: 6px; border-right: 1.5px solid; border-bottom: 1.5px solid;
+  transform: translateY(-2px) rotate(45deg);
+}
+.combo-trigger:hover:not(:disabled) { color: var(--accent); background: var(--accent-soft); border-color: var(--line); }
+.combo-options {
+  position: absolute; z-index: 2; top: calc(100% + 4px); inset-inline: 0; max-height: 220px; overflow: auto;
+  margin: 0; padding: 4px; list-style: none; color: var(--ink); background: var(--white);
+  border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 5px 16px rgb(0 0 0 / 16%);
+}
+.combo-options li { padding: 5px 8px; border-radius: 5px; overflow-wrap: anywhere; }
+.combo-options [role="option"] { cursor: pointer; }
+.combo-options [aria-selected="true"] { color: var(--accent); font-weight: 650; }
+.combo-options .active, .combo-options [role="option"]:hover { background: var(--accent-soft); }
+.combo-empty { color: var(--muted); font-size: 12px; }
+
+.switch { position: relative; width: 40px; height: 23px; padding: 0; border-radius: 14px; background: var(--rail); }
+.switch::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 120ms ease;
+}
+.switch[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+.switch[aria-checked="true"]::after { transform: translateX(17px); background: var(--on-accent); }
+
+.permissions { margin-top: 18px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.keys, dd, textarea { font-family: "SF Mono", Menlo, monospace; }
+.keys { min-width: 96px; text-align: center; font-size: 16px; white-space: nowrap; }
+dd { margin: 0; color: var(--muted); font-size: 12px; text-align: right; overflow-wrap: anywhere; }
+.about-actions { margin-top: 16px; }
+
+.connection {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 70px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--rail);
+}
+.network { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.network p { font-size: 12px; }
+.network strong { font-weight: 650; }
+.signal { flex: none; width: 24px; height: 24px; border: 1px solid var(--line); border-radius: 50%; }
+.signal.connected {
+  color: var(--accent);
+  border-color: currentColor;
+  background: radial-gradient(circle, var(--accent) 0 3px, transparent 4px 6px, var(--accent) 7px 8px, transparent 9px);
+}
+.section-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 24px 0 9px; }
+.primary { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.primary:hover:not(:disabled) { filter: brightness(1.12); }
+.empty { padding: 16px; }
+.editor { padding: 15px; margin-bottom: 12px; }
+.field + .field { margin-top: 11px; }
+.field label { display: block; margin-bottom: 5px; font-size: 13px; font-weight: 600; }
+.field .input-row > input, .field > textarea {
+  min-width: 0;
+  width: 100%;
+  padding: 6px 8px;
+}
+.field p { margin-top: 4px; font-size: 12px; }
+.field textarea { resize: none; font-size: 12px; }
+.input-row { display: flex; gap: 8px; }
+.input-row button { flex: none; }
+.check { position: relative; display: flex; align-items: center; gap: 8px; margin-top: 10px; cursor: pointer; }
+.check input { width: 16px; height: 16px; flex: none; margin: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); cursor: inherit; }
+.check input:checked { background: var(--accent); border-color: var(--accent); }
+.check input:checked + span::before {
+  content: ""; position: absolute; top: 50%; left: 4px; width: 7px; height: 4px;
+  border-left: 2px solid var(--on-accent); border-bottom: 2px solid var(--on-accent);
+  transform: translateY(-72%) rotate(-45deg); pointer-events: none;
+}
+.editor-actions { margin-top: 13px; }
+.destructive, .error { color: var(--danger); }
+.error { margin: 0 auto 14px; max-width: 680px; }
+.spacer { flex: 1; }
+
+@media (max-width: 740px) {
+  .layout { grid-template-columns: 164px minmax(0, 1fr); }
+  main { padding: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .switch::after { transition: none; }
+}

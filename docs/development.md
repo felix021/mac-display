@@ -19,12 +19,12 @@ Work in a dedicated Git worktree. Install Xcode Command Line Tools if `xcrun` or
 ```bash
 bash build.sh
 for script in *.sh lib/*.sh; do bash -n "$script" || exit; done
-codesign --verify --strict build/MacDisplayControl.app
+codesign --verify --strict build/MacControl.app
 ./build/MacDisplayAgent --dry-run --once --verbose
 git diff --check
 ```
 
-`build.sh` produces `build/MacDisplayAgent` and `build/MacDisplayControl.app`. The dry run prints the dimming decision without setting the brightness.
+`build.sh` produces `build/MacDisplayAgent` and `build/MacControl.app`. The dry run prints the dimming decision without setting the brightness.
 
 For local UI testing, quit the installed menu app before opening a test build so the global shortcuts can register. Confirm that Accessibility is granted for the build being tested. Useful hardware checks:
 

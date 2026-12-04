@@ -4,6 +4,7 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <math.h>
+#import <stdatomic.h>
 #import <stdlib.h>
 #import <unistd.h>
 
@@ -255,6 +256,7 @@ static BOOL WindowMoverIsMenuWindow(AXUIElementRef window) {
 }
 
 static dispatch_source_t windowMoveAnimation;
+static atomic_bool windowFullScreenMoveInProgress;
 
 static dispatch_queue_t WindowMoverAnimationQueue(void) {
     static dispatch_queue_t queue;
@@ -372,14 +374,22 @@ static AXUIElementRef WindowMoverCopyFocusedWindow(NSError **error) {
     return window;
 }
 
-static BOOL WindowMoverIsFullScreen(AXUIElementRef window) {
+static BOOL WindowMoverReadFullScreen(AXUIElementRef window, BOOL *fullScreen) {
     CFTypeRef value = NULL;
-    AXUIElementCopyAttributeValue(window, CFSTR("AXFullScreen"), &value);
-    BOOL fullScreen = value != NULL && CFEqual(value, kCFBooleanTrue);
+    AXError result = AXUIElementCopyAttributeValue(window, CFSTR("AXFullScreen"), &value);
+    BOOL valid = result == kAXErrorSuccess && value != NULL && CFGetTypeID(value) == CFBooleanGetTypeID();
+    if (valid) {
+        *fullScreen = CFBooleanGetValue((CFBooleanRef)value);
+    }
     if (value != NULL) {
         CFRelease(value);
     }
-    return fullScreen;
+    return valid;
+}
+
+static BOOL WindowMoverIsFullScreen(AXUIElementRef window) {
+    BOOL fullScreen = NO;
+    return WindowMoverReadFullScreen(window, &fullScreen) && fullScreen;
 }
 
 static AXError WindowMoverSetSize(AXUIElementRef window, CGSize size) {
@@ -407,6 +417,100 @@ static CGRect WindowMoverFitFrame(CGRect frame, CGRect bounds) {
     frame.origin.x = fmin(fmax(frame.origin.x, CGRectGetMinX(bounds)), CGRectGetMaxX(bounds) - frame.size.width);
     frame.origin.y = fmin(fmax(frame.origin.y, CGRectGetMinY(bounds)), CGRectGetMaxY(bounds) - frame.size.height);
     return frame;
+}
+
+static BOOL WindowMoverFrameIsOnDisplay(CGRect frame, CGRect bounds) {
+    return CGRectContainsPoint(bounds, CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame)));
+}
+
+static BOOL WindowMoverWaitForFullScreenState(AXUIElementRef window, BOOL fullScreen, CGRect bounds, CGRect *frameOut) {
+    NSTimeInterval deadline = NSProcessInfo.processInfo.systemUptime + 3.0;
+    NSTimeInterval stableSince = 0.0;
+    CGRect lastFrame = CGRectNull;
+    do {
+        BOOL currentState = NO;
+        CGRect frame = CGRectZero;
+        if (WindowMoverReadFullScreen(window, &currentState) && currentState == fullScreen &&
+            WindowMoverCopyGeometry(window, &frame, NULL) &&
+            (CGRectIsNull(bounds) || WindowMoverFrameIsOnDisplay(frame, bounds))) {
+            NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+            if (CGRectIsNull(lastFrame) || !WindowMoverRectsMatch(lastFrame, frame)) {
+                lastFrame = frame;
+                stableSince = now;
+            }
+            // The AX state can change before AppKit finishes applying the frame.
+            if (now - stableSince >= 0.25) {
+                if (frameOut != NULL) {
+                    *frameOut = frame;
+                }
+                return YES;
+            }
+        } else {
+            lastFrame = CGRectNull;
+        }
+        [NSThread sleepForTimeInterval:0.05];
+    } while (NSProcessInfo.processInfo.systemUptime < deadline);
+    return NO;
+}
+
+static BOOL WindowMoverSetFullScreen(AXUIElementRef window, BOOL fullScreen, CGRect bounds, CGRect *frameOut) {
+    AXError result = AXUIElementSetAttributeValue(window, CFSTR("AXFullScreen"),
+                                                 fullScreen ? kCFBooleanTrue : kCFBooleanFalse);
+    // An AX timeout can occur after the application has started the transition.
+    return (result == kAXErrorSuccess || result == kAXErrorCannotComplete) &&
+        WindowMoverWaitForFullScreenState(window, fullScreen, bounds, frameOut);
+}
+
+static BOOL WindowMoverMoveFullScreenWindow(AXUIElementRef window, const WindowMoverDisplay *displays,
+                                            NSUInteger displayCount, BOOL moveNext, NSError **error) {
+    CGRect fullScreenFrame = CGRectZero;
+    if (!WindowMoverCopyGeometry(window, &fullScreenFrame, error)) {
+        return NO;
+    }
+    CGPoint center = CGPointMake(CGRectGetMidX(fullScreenFrame), CGRectGetMidY(fullScreenFrame));
+    NSUInteger sourceIndex = (NSUInteger)WindowMoverSourceDisplayIndex(displays, displayCount, center);
+    NSUInteger step = moveNext ? 1 : displayCount - 1;
+    WindowMoverDisplay source = displays[sourceIndex];
+    WindowMoverDisplay target = displays[(sourceIndex + step) % displayCount];
+    if (!CGDisplayIsActive(source.displayID) || !CGDisplayIsActive(target.displayID)) {
+        return YES;
+    }
+
+    CGRect original = CGRectNull;
+    if (WindowMoverSetFullScreen(window, NO, CGRectNull, &original) && CGDisplayIsActive(target.displayID)) {
+        CGRect destination = CGRectOffset(original,
+                                          target.visibleBounds.origin.x - source.visibleBounds.origin.x,
+                                          target.visibleBounds.origin.y - source.visibleBounds.origin.y);
+        destination = WindowMoverFitFrame(destination, target.visibleBounds);
+        if (!CGSizeEqualToSize(destination.size, original.size)) {
+            WindowMoverSetSize(window, destination.size);
+        }
+        AXError moved = WindowMoverSetPosition(window, destination.origin);
+        // Constraints can change the applied frame. Check the actual screen before entering full screen.
+        if ((moved == kAXErrorSuccess || moved == kAXErrorCannotComplete) &&
+            WindowMoverWaitForFullScreenState(window, NO, target.bounds, NULL) &&
+            WindowMoverSetFullScreen(window, YES, target.bounds, NULL)) {
+            return YES;
+        }
+    }
+
+    BOOL fullScreen = NO;
+    CGRect frame = CGRectZero;
+    if (WindowMoverReadFullScreen(window, &fullScreen) && fullScreen &&
+        WindowMoverCopyGeometry(window, &frame, NULL) && WindowMoverFrameIsOnDisplay(frame, target.bounds)) {
+        return YES;
+    }
+    // Restore the source placement when a move or full-screen entry fails.
+    if (!fullScreen) {
+        if (!CGRectIsNull(original) && CGDisplayIsActive(source.displayID)) {
+            CGRect sourceFrame = WindowMoverFrameIsOnDisplay(original, source.bounds)
+                ? original : WindowMoverFitFrame(original, source.visibleBounds);
+            WindowMoverSetFrame(window, sourceFrame);
+        }
+        WindowMoverSetFullScreen(window, YES, CGRectNull, NULL);
+    }
+    return WindowMoverFail(error, WindowMoverErrorWindowMoveFailed,
+                           @"The full-screen window could not be moved to the target display.", nil);
 }
 
 static BOOL WindowMoverFrameReached(CGRect actual, CGRect target, BOOL restoring) {
@@ -561,7 +665,7 @@ static BOOL WindowMoverResize(AXUIElementRef window, const WindowMoverDisplay *d
     NSDictionary *saved = (__bridge NSDictionary *)CFDictionaryGetValue(previousFrames, window);
     NSValue *savedFrame = saved[@"frame"];
     if (WindowMoverIsFullScreen(window)) {
-        return WindowMoverFail(error, WindowMoverErrorFullScreenWindow, @"Exit full screen before resizing this window.", nil);
+        return YES;
     }
     if (restoring && savedFrame == nil) {
         WindowMoverTrySystemTiling(window, YES);
@@ -631,6 +735,9 @@ static BOOL WindowMoverChangeFocusedWindowSize(BOOL restoring, NSError **error) 
     if (error != NULL) {
         *error = nil;
     }
+    if (atomic_load(&windowFullScreenMoveInProgress)) {
+        return YES;
+    }
     if (!WindowMoverRequireAccessibility(error)) {
         return NO;
     }
@@ -639,20 +746,37 @@ static BOOL WindowMoverChangeFocusedWindowSize(BOOL restoring, NSError **error) 
         return NO;
     }
     id windowOwner = CFBridgingRelease(focused);
+    BOOL fullScreen = WindowMoverIsFullScreen(focused);
     WindowMoverDisplay *displays = NULL;
     NSUInteger displayCount = 0;
     if (!WindowMoverCopyDisplays(&displays, &displayCount) || displayCount == 0) {
         free(displays);
         return WindowMoverFail(error, WindowMoverErrorNoAdjacentDisplay, @"No usable display was found.", nil);
     }
+    if (fullScreen) {
+        if (displayCount < 2 || atomic_exchange(&windowFullScreenMoveInProgress, true)) {
+            free(displays);
+            return YES;
+        }
+        qsort(displays, displayCount, sizeof(WindowMoverDisplay), WindowMoverCompareDisplays);
+    }
     pid_t pid = 0;
     AXUIElementGetPid((__bridge AXUIElementRef)windowOwner, &pid);
     NSString *bundleID = [NSRunningApplication runningApplicationWithProcessIdentifier:pid].bundleIdentifier;
     dispatch_async(WindowMoverAnimationQueue(), ^{
         WindowMoverCancelAnimation();
-        NSError *resizeError = nil;
-        if (!WindowMoverResize((__bridge AXUIElementRef)windowOwner, displays, displayCount, restoring, &resizeError)) {
-            NSLog(@"Window shortcut (%@): %@", bundleID ?: @"unknown app", resizeError.localizedDescription);
+        AXUIElementRef window = (__bridge AXUIElementRef)windowOwner;
+        NSError *shortcutError = nil;
+        if (fullScreen) {
+            if (WindowMoverIsFullScreen(window)) {
+                WindowMoverMoveFullScreenWindow(window, displays, displayCount, restoring, &shortcutError);
+            }
+            atomic_store(&windowFullScreenMoveInProgress, false);
+        } else {
+            WindowMoverResize(window, displays, displayCount, restoring, &shortcutError);
+        }
+        if (shortcutError != nil) {
+            NSLog(@"Window shortcut (%@): %@", bundleID ?: @"unknown app", shortcutError.localizedDescription);
         }
         free(displays);
     });
@@ -680,6 +804,9 @@ static BOOL WindowMoverChangeFocusedWindowSize(BOOL restoring, NSError **error) 
                                WindowMoverErrorInvalidDirection,
                                @"The display direction must be left or right.",
                                nil);
+    }
+    if (atomic_load(&windowFullScreenMoveInProgress)) {
+        return YES;
     }
     if (!WindowMoverRequireAccessibility(error)) {
         return NO;

@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+  <title>MacControl</title>
+  <link rel="stylesheet" href="settings.css">
+  <script src="settings.js" defer></script>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="app-icon.png" width="42" height="42" alt="">
+        <span>MacControl</span>
+      </div>
+      <nav aria-label="Settings pages">
+        <button type="button" data-page="general" aria-current="page" data-i18n="General">General</button>
+        <button type="button" data-page="mouse-settings" data-i18n="Mouse">Mouse</button>
+        <button type="button" data-page="sleep-guard" data-i18n="Sleep Guard">Sleep Guard</button>
+        <button type="button" data-page="shortcuts" data-i18n="Shortcuts">Shortcuts</button>
+        <button type="button" data-page="wifi" data-i18n="Wi-Fi Triggers">Wi-Fi Triggers</button>
+        <button type="button" data-page="about" data-i18n="About">About</button>
+      </nav>
+    </aside>
+    <main>
+      <p class="error" id="error" role="alert" hidden></p>
+      <section id="general" aria-labelledby="general-title">
+        <h1 id="general-title" data-i18n="General">General</h1>
+        <div class="card">
+          <div class="row">
+            <div><h2><label for="language" data-i18n="Language">Language</label></h2></div>
+            <div class="combo combo-language">
+              <div class="combo-field">
+                <input id="language" type="text" role="combobox" aria-autocomplete="list" aria-controls="language-options" aria-expanded="false" autocomplete="off" spellcheck="false" disabled>
+                <button class="combo-trigger" type="button" tabindex="-1" aria-label="Show options" disabled></button>
+              </div>
+              <ul id="language-options" class="combo-options" role="listbox" aria-label="Language" hidden></ul>
+            </div>
+          </div>
+          <div class="row">
+            <div>
+              <h2 id="login-label" data-i18n="Launch at Login">Launch at Login</h2>
+              <p id="login-note" data-i18n="Open MacControl when you log in.">Open MacControl when you log in.</p>
+            </div>
+            <button type="button" id="login" class="switch" role="switch" aria-checked="false" aria-labelledby="login-label" data-native="toggleLogin" disabled></button>
+          </div>
+        </div>
+      </section>
+      <section id="mouse-settings" aria-labelledby="mouse-settings-title" hidden>
+        <h1 id="mouse-settings-title" data-i18n="Mouse">Mouse</h1>
+        <div class="card">
+          <div class="row">
+            <div>
+              <h2 id="mouse-label" data-i18n="Reverse External Mouse Scrolling">Reverse External Mouse Scrolling</h2>
+              <p id="mouse-note" data-i18n="Applies to external mice.">Applies to external mice.</p>
+            </div>
+            <button type="button" id="mouse" class="switch" role="switch" aria-checked="false" aria-labelledby="mouse-label" data-native="toggleMouse" disabled></button>
+          </div>
+        </div>
+      </section>
+      <section id="sleep-guard" aria-labelledby="sleep-guard-title" hidden>
+        <h1 id="sleep-guard-title" data-i18n="Sleep Guard">Sleep Guard</h1>
+        <p class="intro" data-i18n="Background tasks can keep your Mac awake even after you close the lid. On battery power, Sleep Guard explicitly requests system sleep when a rule below applies.">Background tasks can keep your Mac awake even after you close the lid. On battery power, Sleep Guard explicitly requests system sleep when a rule below applies.</p>
+        <p class="intro" data-i18n="Lock Prevent pauses both rules. They resume automatically when its timer ends or is canceled.">Lock Prevent pauses both rules. They resume automatically when its timer ends or is canceled.</p>
+        <p class="intro" id="guard-paused" role="status" data-i18n="Paused while Lock Prevent is active." hidden>Paused while Lock Prevent is active.</p>
+        <div class="card">
+          <div class="row">
+            <div>
+              <h2 id="guard-lid-label" data-i18n="Sleep When Lid Closed (Battery)">Sleep When Lid Closed (Battery)</h2>
+              <p id="guard-lid-note" data-i18n="Puts your Mac to sleep after confirming the lid stays closed.">Puts your Mac to sleep after confirming the lid stays closed.</p>
+            </div>
+            <button type="button" id="guard-lid" class="switch" role="switch" aria-checked="false" aria-labelledby="guard-lid-label" aria-describedby="guard-lid-note" data-native="toggleClamshellRule" disabled></button>
+          </div>
+          <div class="row">
+            <div>
+              <h2 id="guard-idle-label" data-i18n="Sleep When Idle (Battery)">Sleep When Idle (Battery)</h2>
+              <p id="guard-idle-note" data-i18n="With the lid open, sleep starts when the built-in screen is asleep and you have been inactive for the idle delay.">With the lid open, sleep starts when the built-in screen is asleep and you have been inactive for the idle delay.</p>
+            </div>
+            <button type="button" id="guard-idle" class="switch" role="switch" aria-checked="false" aria-labelledby="guard-idle-label" aria-describedby="guard-idle-note" data-native="toggleIdleRule" disabled></button>
+          </div>
+          <div class="row">
+            <h2><label for="guard-idle-delay" data-i18n="Idle Delay">Idle Delay</label></h2>
+            <div class="combo combo-minutes">
+              <div class="combo-field">
+                <input id="guard-idle-delay" type="text" inputmode="numeric" role="combobox" aria-autocomplete="none" aria-controls="guard-idle-options" aria-expanded="false" aria-describedby="guard-minutes-unit" autocomplete="off" spellcheck="false" disabled>
+                <span id="guard-minutes-unit" class="combo-unit" data-i18n="Minutes">Minutes</span>
+                <button class="combo-trigger" type="button" tabindex="-1" aria-label="Show options" disabled></button>
+              </div>
+              <ul id="guard-idle-options" class="combo-options" role="listbox" aria-label="Idle Delay" hidden></ul>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section id="shortcuts" aria-labelledby="shortcuts-title" hidden>
+        <h1 id="shortcuts-title" data-i18n="Shortcuts">Shortcuts</h1>
+        <p class="intro" data-i18n="Click a shortcut to record a new key combination.">Click a shortcut to record a new key combination.</p>
+        <div class="card" id="bindings"></div>
+        <div class="permissions">
+          <p id="accessibility"></p>
+          <div class="actions">
+            <button type="button" data-native="openAccessibility" data-i18n="Accessibility Settings">Accessibility Settings</button>
+            <button type="button" data-native="revealApp" data-i18n="Show App in Finder">Show App in Finder</button>
+          </div>
+        </div>
+      </section>
+      <section id="wifi" aria-labelledby="wifi-title" hidden>
+        <h1 id="wifi-title" data-i18n="Wi-Fi Triggers">Wi-Fi Triggers</h1>
+        <p class="intro" data-i18n="Run an action when your Mac joins a matching Wi-Fi network.">Run an action when your Mac joins a matching Wi-Fi network.</p>
+        <div class="connection">
+          <span class="signal" id="wifi-signal" aria-hidden="true"></span>
+          <div class="network">
+            <p data-i18n="Current Wi-Fi">Current Wi-Fi</p>
+            <strong id="ssid" data-i18n="Checking Wi-Fi…">Checking Wi-Fi…</strong>
+          </div>
+          <button type="button" id="location" data-native="locationAccess" hidden data-i18n="Location Access">Location Access</button>
+        </div>
+        <div class="section-bar">
+          <h2 data-i18n="Rules">Rules</h2>
+          <button type="button" id="add-rule" class="primary" data-i18n="Add Rule">Add Rule</button>
+        </div>
+        <form id="rule-editor" class="card editor" hidden>
+          <div class="field">
+            <label for="rule-ssid" data-i18n="Wi-Fi name">Wi-Fi name</label>
+            <div class="input-row">
+              <input id="rule-ssid" type="text" autocomplete="off" spellcheck="false" required>
+              <button type="button" id="use-current" disabled data-i18n="Use Current">Use Current</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="rule-action" data-i18n="Action">Action</label>
+            <div class="combo">
+              <div class="combo-field">
+                <input id="rule-action" type="text" role="combobox" aria-autocomplete="list" aria-controls="rule-action-options" aria-expanded="false" autocomplete="off" spellcheck="false" disabled>
+                <button class="combo-trigger" type="button" tabindex="-1" aria-label="Show options" disabled></button>
+              </div>
+              <ul id="rule-action-options" class="combo-options" role="listbox" aria-label="Action" hidden></ul>
+            </div>
+          </div>
+          <div class="field" id="command-field" hidden>
+            <label for="rule-command" data-i18n="Shell command">Shell command</label>
+            <textarea id="rule-command" rows="3" autocapitalize="off" spellcheck="false"></textarea>
+            <p data-i18n="Runs from your home folder with zsh.">Runs from your home folder with zsh.</p>
+          </div>
+          <label class="check"><input type="checkbox" id="rule-enabled"> <span data-i18n="Enable this rule">Enable this rule</span></label>
+          <div class="actions editor-actions">
+            <button type="button" id="delete-rule" class="destructive" hidden data-i18n="Delete Rule">Delete Rule</button>
+            <span class="spacer"></span>
+            <button type="button" id="cancel-rule" data-i18n="Cancel">Cancel</button>
+            <button type="submit" class="primary" id="save-rule" data-i18n="Save Rule">Save Rule</button>
+          </div>
+        </form>
+        <div class="card" id="rules">
+          <p class="empty" data-i18n="Add a rule for a Wi-Fi network you use.">Add a rule for a Wi-Fi network you use.</p>
+        </div>
+      </section>
+      <section id="about" aria-labelledby="about-title" hidden>
+        <h1 id="about-title" data-i18n="About">About</h1>
+        <p class="intro" data-i18n="Manage displays, sleep, and window shortcuts from the menu bar.">Manage displays, sleep, and window shortcuts from the menu bar.</p>
+        <dl class="card">
+          <div class="row"><dt data-i18n="Version">Version</dt><dd id="version"></dd></div>
+          <div class="row"><dt data-i18n="Commit">Commit</dt><dd id="commit"></dd></div>
+        </dl>
+        <div class="actions about-actions">
+          <button type="button" data-native="openProject" data-i18n="Open GitHub ↗">Open GitHub ↗</button>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

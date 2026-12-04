@@ -4,5 +4,6 @@
 
 - (NSString *)start;
 - (void)stop;
+- (void)reportDiagnosticsEnabled:(BOOL)enabled reason:(NSString *)reason;
 
 @end

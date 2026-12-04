@@ -8,8 +8,9 @@ APPLICATIONS_DIR="/Applications"
 PLIST_PATH="$LAUNCH_AGENTS_DIR/com.felix021.macdisplay.plist"
 BINARY_NAME="MacDisplayAgent"
 INSTALLED_BINARY="$APP_SUPPORT_DIR/$BINARY_NAME"
-UI_APP_NAME="MacDisplayControl.app"
+UI_APP_NAME="MacControl.app"
 INSTALLED_UI_APP="$APPLICATIONS_DIR/$UI_APP_NAME"
+PREVIOUS_UI_APP="$APPLICATIONS_DIR/MacDisplayControl.app"
 LOG_PATH="$APP_SUPPORT_DIR/agent.log"
 LABEL="com.felix021.macdisplay"
 LEGACY_LABEL="com.codex.internaldisplayautodim"
@@ -28,6 +29,13 @@ chmod +x "$INSTALLED_BINARY"
 rm -rf "$INSTALLED_UI_APP"
 cp -R "$ROOT_DIR/build/$UI_APP_NAME" "$INSTALLED_UI_APP"
 chmod -R a+rX,go-w "$INSTALLED_UI_APP"
+
+if [ -f "$PREVIOUS_UI_APP/Contents/Info.plist" ] &&
+   [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$PREVIOUS_UI_APP/Contents/Info.plist")" = "com.felix021.macdisplay.control" ]; then
+  previous_bundle_dir="$(mktemp -d "$APP_SUPPORT_DIR/previous-menu.XXXXXX")"
+  pkill -x MacDisplayControl >/dev/null 2>&1 || true
+  mv "$PREVIOUS_UI_APP" "$previous_bundle_dir/menu.previous"
+fi
 
 cat >"$PLIST_PATH" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

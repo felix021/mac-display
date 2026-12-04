@@ -4,6 +4,8 @@
 #import <IOKit/hid/IOHIDDeviceKeys.h>
 #import <IOKit/hid/IOHIDUsageTables.h>
 #import <dlfcn.h>
+#import <os/log.h>
+#import <time.h>
 
 typedef struct {
     CFTypeRef (*copyHIDEvent)(CGEventRef);
@@ -20,6 +22,12 @@ typedef struct {
 static const uint32_t kHIDScrollType = 6;
 static const uint32_t kHIDScrollHorizontal = 6 << 16;
 static const uint32_t kHIDScrollVertical = (6 << 16) | 1;
+
+typedef struct {
+    unsigned received, reversed, noHID, noSender, noService;
+    unsigned timeouts, userDisables, restarts;
+    uint64_t maxCallbackNS, maxLookupNS;
+} MouseScrollStats;
 
 static BOOL MouseScrollLoadHID(MouseScrollHID *hid) {
     *hid = (MouseScrollHID){
@@ -90,6 +98,10 @@ static void MouseScrollReverseDeltas(CGEventRef event) {
     CFMachPortRef _tap;
     CFRunLoopSourceRef _source;
     NSMutableDictionary<NSNumber *, NSNumber *> *_mouseBySender;
+    MouseScrollStats _stats;
+    NSString *_lastStatus;
+    NSTimeInterval _lastReport;
+    uint32_t _lastSystemScrollCount;
 }
 - (CGEventRef)handleEvent:(CGEventRef)event type:(CGEventType)type;
 @end
@@ -106,6 +118,9 @@ static CGEventRef MouseScrollEventCallback(CGEventTapProxy proxy, CGEventType ty
 - (NSString *)start {
     if (_tap != NULL && CFMachPortIsValid(_tap) && CGEventTapIsEnabled(_tap)) {
         return nil;
+    }
+    if (_tap != NULL) {
+        _stats.restarts++;
     }
     [self stop];
     if (!MouseScrollLoadHID(&_hid)) {
@@ -151,41 +166,88 @@ static CGEventRef MouseScrollEventCallback(CGEventTapProxy proxy, CGEventType ty
     [self stop];
 }
 
+- (void)reportDiagnosticsEnabled:(BOOL)enabled reason:(NSString *)reason {
+    NSString *status = enabled ? (reason ?: @"active") : @"off";
+    BOOL changed = ![status isEqualToString:_lastStatus];
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (!changed && (!enabled || now - _lastReport < 10)) {
+        return;
+    }
+    uint32_t systemCount = CGEventSourceCounterForEventType(kCGEventSourceStateHIDSystemState, kCGEventScrollWheel);
+    uint32_t systemDelta = _lastReport > 0 && ![_lastStatus isEqualToString:@"off"] ?
+        systemCount - _lastSystemScrollCount : 0;
+    if (changed || systemDelta || _stats.received || _stats.timeouts || _stats.userDisables || _stats.restarts) {
+        static os_log_t log;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            log = os_log_create("com.felix021.macdisplay.control", "MouseScroll");
+        });
+        // Log only counts and timings. Never record scroll deltas or device identifiers.
+        os_log(log, "status=%{public}@ tap=%d interval_s=%.1f system=%u received=%u reversed=%u no_hid=%u no_sender=%u no_service=%u timeout=%u user_disable=%u restart=%u max_callback_us=%llu max_lookup_us=%llu",
+               status, _tap != NULL && CFMachPortIsValid(_tap) && CGEventTapIsEnabled(_tap),
+               _lastReport > 0 ? now - _lastReport : 0, systemDelta,
+               _stats.received, _stats.reversed, _stats.noHID, _stats.noSender, _stats.noService,
+               _stats.timeouts, _stats.userDisables, _stats.restarts,
+               (unsigned long long)(_stats.maxCallbackNS / 1000), (unsigned long long)(_stats.maxLookupNS / 1000));
+    }
+    _lastStatus = status;
+    _lastReport = now;
+    _lastSystemScrollCount = systemCount;
+    _stats = (MouseScrollStats){0};
+}
+
 - (BOOL)isMouseSender:(uint64_t)senderID {
     if (senderID == 0) {
+        _stats.noSender++;
         return NO;
     }
     NSNumber *sender = @(senderID);
     NSNumber *cached = _mouseBySender[sender];
     if (cached != nil) {
-        return cached.boolValue;
+        if (cached.doubleValue == 0) {
+            return YES;
+        }
+        if (NSProcessInfo.processInfo.systemUptime < cached.doubleValue) {
+            return NO;
+        }
     }
+    uint64_t start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     CFTypeRef service = _hid.copyService(_client, senderID);
+    BOOL isMouse = service != NULL && MouseScrollIsExternalMouse(&_hid, service);
+    _stats.maxLookupNS = MAX(_stats.maxLookupNS, clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start);
     if (service == NULL) {
+        _stats.noService++;
         return NO;
     }
-    BOOL isMouse = MouseScrollIsExternalMouse(&_hid, service);
     CFRelease(service);
     if (_mouseBySender.count >= 256) {
         [_mouseBySender removeAllObjects];
     }
-    _mouseBySender[sender] = @(isMouse);
+    // Retry negative identification: device properties can be incomplete during reconnect.
+    _mouseBySender[sender] = isMouse ? @0 : @(NSProcessInfo.processInfo.systemUptime + 5);
     return isMouse;
 }
 
 - (CGEventRef)handleEvent:(CGEventRef)event type:(CGEventType)type {
-    if (type == kCGEventTapDisabledByTimeout) {
+    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+        if (type == kCGEventTapDisabledByTimeout) {
+            _stats.timeouts++;
+        } else {
+            _stats.userDisables++;
+        }
         CGEventTapEnable(_tap, true);
         return event;
     }
     if (type != kCGEventScrollWheel) {
         return event;
     }
+    uint64_t start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    _stats.received++;
     CFTypeRef hidEvent = _hid.copyHIDEvent(event);
     if (hidEvent == NULL) {
-        return event;
-    }
-    if ([self isMouseSender:_hid.senderID(hidEvent)]) {
+        _stats.noHID++;
+    } else if ([self isMouseSender:_hid.senderID(hidEvent)]) {
+        _stats.reversed++;
         BOOL hidScroll = _hid.eventType(hidEvent) == kHIDScrollType;
         double horizontal = hidScroll ? _hid.getFloatValue(hidEvent, kHIDScrollHorizontal) : 0;
         double vertical = hidScroll ? _hid.getFloatValue(hidEvent, kHIDScrollVertical) : 0;
@@ -195,7 +257,10 @@ static CGEventRef MouseScrollEventCallback(CGEventTapProxy proxy, CGEventType ty
             _hid.setFloatValue(hidEvent, kHIDScrollVertical, -vertical);
         }
     }
-    CFRelease(hidEvent);
+    if (hidEvent != NULL) {
+        CFRelease(hidEvent);
+    }
+    _stats.maxCallbackNS = MAX(_stats.maxCallbackNS, clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start);
     return event;
 }
 
